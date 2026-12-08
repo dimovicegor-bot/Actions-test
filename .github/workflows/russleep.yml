@@ -1,0 +1,85 @@
+name: Build RusSleep IPA
+on:
+  push:
+    branches: [russleep]
+    paths:
+      - 'RusSleep/**'
+      - '.github/workflows/russleep.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: russleep-build
+  cancel-in-progress: true
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile native iOS app
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          mkdir -p build/Payload/RusSleep.app
+          xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios17.0 -sdk "$SDK" -O -module-name RusSleep RusSleep/RusSleep.swift -o build/Payload/RusSleep.app/RusSleep
+          python3 - <<'PY'
+          import plistlib, pathlib, struct, zlib, math
+          app = pathlib.Path('build/Payload/RusSleep.app')
+          info = {
+            'CFBundleIdentifier':'com.personal.russleep',
+            'CFBundleName':'RusSleep',
+            'CFBundleDisplayName':'RusSleep',
+            'CFBundleExecutable':'RusSleep',
+            'CFBundlePackageType':'APPL',
+            'CFBundleInfoDictionaryVersion':'6.0',
+            'CFBundleShortVersionString':'1.0',
+            'CFBundleVersion':'1',
+            'MinimumOSVersion':'17.0',
+            'CFBundleSupportedPlatforms':['iPhoneOS'],
+            'UIDeviceFamily':[1],
+            'LSRequiresIPhoneOS':True,
+            'NSMicrophoneUsageDescription':'RusSleep записывает ночные звуки только с вашего разрешения.',
+            'UIBackgroundModes':['audio'],
+            'UILaunchScreen':{},
+            'UISupportedInterfaceOrientations':['UIInterfaceOrientationPortrait'],
+            'UIUserInterfaceStyle':'Dark',
+            'CFBundleIcons':{'CFBundlePrimaryIcon':{'CFBundleIconFiles':['AppIcon60'],'UIPrerenderedIcon':False}},
+            'CFBundleDevelopmentRegion':'ru',
+            'CFBundleLocalizations':['ru','en'],
+          }
+          (app/'Info.plist').write_bytes(plistlib.dumps(info))
+          def chunk(name, data):
+              return struct.pack('>I',len(data))+name+data+struct.pack('>I',zlib.crc32(name+data)&0xffffffff)
+          for size, name in [(120,'AppIcon60@2x.png'),(180,'AppIcon60@3x.png')]:
+              rows=[]
+              for y in range(size):
+                  row=bytearray([0])
+                  for x in range(size):
+                      u,v=x/size,y/size
+                      color=(int(15+35*(1-v)),int(20+14*(1-v)),int(45+66*(1-v)))
+                      moon=(u-.49)**2+(v-.50)**2<.24**2 and (u-.59)**2+(v-.41)**2>.205**2
+                      star=abs(u-.73)+abs(v-.29)<.036 or abs(u-.29)+abs(v-.25)<.018
+                      if moon: color=(231,216,255)
+                      if star: color=(200,170,255)
+                      row.extend(color)
+                  rows.append(row)
+              data=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',size,size,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(rows)))+chunk(b'IEND',b'')
+              (app/name).write_bytes(data)
+          PY
+          plutil -lint build/Payload/RusSleep.app/Info.plist
+          file build/Payload/RusSleep.app/RusSleep
+          chmod 755 build/Payload/RusSleep.app/RusSleep
+          codesign --force --sign - --timestamp=none build/Payload/RusSleep.app
+          codesign --verify --strict build/Payload/RusSleep.app
+          (cd build && zip -q -r RusSleep-1.0.ipa Payload)
+          unzip -t build/RusSleep-1.0.ipa
+          test -s build/RusSleep-1.0.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RusSleep-IPA
+          path: build/RusSleep-1.0.ipa
+          if-no-files-found: error
+          retention-days: 30
