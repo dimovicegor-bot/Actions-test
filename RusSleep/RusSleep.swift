@@ -461,7 +461,7 @@ struct RootView: View {
     }
     private var journal: some View {
         VStack(alignment:.leading,spacing:16) {
-            HStack(spacing:18) {Button {statistics=false} label:{Text("Журнал").font(.title2.bold()).foregroundStyle(statistics ? .secondary:.white)};Button {statistics=true} label:{Text("Статистика").font(.title3.bold()).foregroundStyle(statistics ? .white:.secondary)};Spacer()}
+            HStack(spacing:18) {Button {statistics=false} label:{Text("Журнал").font(.title2.bold()).foregroundStyle(statistics ? Color.secondary : Color.white)};Button {statistics=true} label:{Text("Статистика").font(.title3.bold()).foregroundStyle(statistics ? Color.white : Color.secondary)};Spacer()}
             if statistics {stats} else {
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(spacing:10) {
